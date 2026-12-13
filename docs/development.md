@@ -130,6 +130,26 @@ runtime/
 
 为什么留着：历史缺陷复现（如 [benchmark/FUSE_PIPELINE_DEFECTS.md](../benchmark/FUSE_PIPELINE_DEFECTS.md) F13 的 LLM 路线实验）需要能原样把环境搭起来。**不要**在发布流程、`bundle.resources`、`runtime/manifest.json` 或任何面向用户的文案里再引用它们。
 
+### MOSS 分段策略与显存标定（2026-11-21）
+
+> 完整对照与实测数据见 **`docs/MOSS_TUNING_VS_FINESUB.md`**。摘要：
+
+`SEGMENT_SECONDS = 300` 的依据已用本机实测复核（RTX 4060 Laptop 8188 MiB / q5_k / CUDA）：
+
+- 峰值随音频长度**非线性**上升：2min 2427 / 5min 3910 / 6min 4560 / 7min 5286 / 8min 6538 /
+  13min **7914** MiB。**13 分钟一次性转写只剩 274 MiB 余量（3.3%）**，任何其他 GPU 占用都会 OOM。
+- 一次性转写在 **20 分钟上是假的成功**：exit 0、无 OOM，但撞 `max_new` 静默截断，
+  只转出 618.71 s，后 10 分钟整段丢失且无告警。
+- **分段反而快 3.1–4.4×**（13min：一次性 275–332 s vs 300s×3 段 88.9 s；
+  20min：一次性 671.6 s vs 300s×4 段 152 s）——prefill 注意力是 `O(seq²)`。
+- 段长**不宜再压到 180 s**：与一次性转写做字符级对照，300 s 的实词差异仅 4 处
+  （相似度 0.9922），180 s 涨到 13 处（0.9835，专名崩坏如「愚人众」→「于仁重」）。
+- `--max-new` **调小省不了显存**（13min 用 1024 仍占 7911 MiB），且会静默丢内容。
+- ⚠ 已知差距：段间**零重叠**导致接缝断句（已在 `[250,350]` 窗口实测确认重叠可修复）、
+  段间**说话人 ID 不重映射**（同一人在不同段被编成不同 S 号，第 3 段甚至整体缺 S04）。
+
+`MTD_FLASH_ATTN` **无效**：上游 `backend.cpp` 写了检测函数但全仓无调用者，实际走 eager 注意力。
+
 ### MOSS 后端与三设备实测（2026-10-19）
 
 后端由 ggml 按 `MTD_DEVICE` 决定（空=自动；双 GPU 实测 auto 偏好独显）；**实际生效后端只认 stderr 的 `[mt I] backend:` 行**——请求不可用的后端会静默降级（exit 0、无警告，`backend.cpp` 对 `vulkan` 这类"合法名"不告警）。

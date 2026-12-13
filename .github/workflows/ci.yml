@@ -1,0 +1,87 @@
+# CI 只守「结构不坏」：类型、构建、单测、lint。
+#
+# 真正的质量防线是 OCR / 融合基准（benchmark/ 四案例 + fuse_lab），
+# 它们要 4 GB runtime、GPU 后端与 GB 级素材——托管 runner 跑不了，
+# 也不该在这里假装能跑（`cargo test -- --ignored` 在 CI 上只会红一片或全跳过）。
+# 基准跑法与判据见 docs/development.md「测试」一节。
+name: CI
+
+on:
+  pull_request: # 不限目标分支：dev / main / feat/* 都在用
+  push:
+    branches: [main, dev]
+  workflow_dispatch: # 手动跑一轮，用于量基线与耗时
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  web:
+    name: web / typecheck + build
+    runs-on: ubuntu-latest # Vite 构建与平台无关；Linux 路径大小写敏感，能提前抓到 import 写错
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12 # 对齐仓库实际使用的 pnpm 12.3.4（pnpm-lock.yaml lockfileVersion 9.0）
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # README 要求 18+；20 已 EOL，22 是当前 LTS
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # = node scripts/sync_bundle_resources.mjs && vue-tsc --noEmit && vite build
+      - run: pnpm build
+
+      # fuseAudit.ts 没有测试框架覆盖，check_fuse_audit.mjs 是唯一入口：
+      # 先按脚本头部注释的编译方式转译到 temp/，再跑断言
+      - name: 融合审计逻辑自检
+        run: |
+          pnpm exec tsc src/stores/fuseAudit.ts --outDir temp --target es2022 \
+            --module esnext --moduleResolution bundler --skipLibCheck
+          node scripts/check_fuse_audit.mjs
+
+  rust:
+    name: rust / test + clippy
+    runs-on: windows-latest # 目标平台：MSVC 工具链与 WebView2 原生可用
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: ci
+          # Tauri 的 debug target 有 3~5 GB，仓库缓存上限 10 GB：
+          # PR 只读缓存，只有主干推上去才写，避免几十条分支互相挤掉
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+
+      # 约 380 个单测，全部不依赖 runtime；tests/ 下八个 e2e 都是 #[ignore]，
+      # common/mod.rs 的两个时基守卫在素材缺失时自跳过 ⇒ 裸 runner 上是绿的。
+      # 也不需要先 build 前端：不带 custom-protocol feature 时
+      # generate_context!() 不要求 frontendDist 存在（只有 tauri build 需要 dist/）。
+      - run: cargo test --locked
+
+      # 存量告警先「量」再「拦」：跑一轮看数目，清零后改成
+      #   cargo clippy --locked --all-targets -- -D warnings
+      # 别为了绿把它删掉——那这行就只是装饰。
+      - run: cargo clippy --locked --all-targets
