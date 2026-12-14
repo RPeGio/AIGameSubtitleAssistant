@@ -285,7 +285,7 @@ See [src-tauri/tests/fuse_lab/README.md](../src-tauri/tests/fuse_lab/README.md);
 ## Packaging & distribution status
 
 - `tauri.conf.json` now carries two `bundle.resources` entries: the install manifest `resources/runtime/manifest.json` and the bundled ffmpeg `resources/ffmpeg/*`. The AI runtime itself (python / deps / models, well over 10 GB) is still not shipped — it is installed on the user's machine by `scripts/bootstrap_runtime.ps1` from that manifest (the MOSS card on the welcome page offers a one-click install/update after a disk precheck).
-- FFmpeg **is** bundled (LGPL shared build, rationale in `THIRD_PARTY.md`): `src-tauri/src/video/ffmpeg_locator.rs` looks in the bundled `resources/ffmpeg/` first, then falls back to system PATH. A source checkout needs one `scripts/fetch_ffmpeg.ps1` run (161 MB, binaries are not tracked).
+- FFmpeg **is** bundled (LGPL shared build, rationale in `THIRD_PARTY.md`): `src-tauri/src/video/ffmpeg_locator.rs` looks in the bundled `resources/ffmpeg/` first, then falls back to system PATH. That directory is not tracked, so a source checkout **must** run `scripts/fetch_ffmpeg.ps1` (161 MB) first — `tauri-build` evaluates the `bundle.resources` glob on every cargo build (`tauri-build-2.6.3/src/lib.rs:570`, no dev/prod split), so an empty directory fails `cargo build` / `cargo test` / `cargo clippy` at the build-script stage with `glob pattern resources/ffmpeg/* path not found or didn't match any files.` CI satisfies the glob with a placeholder file (see `.github/workflows/ci.yml`); unit tests never need a real ffmpeg.exe.
 - Model downloads exist only in the bootstrap scripts; the app side only performs readiness checks (the `check_*` commands).
 
 ## Collaboration conventions

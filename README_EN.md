@@ -56,7 +56,7 @@ A project mounts **two video sources**: `source` (the quest recording — the OC
 | Windows 10/11 x64 | The currently only supported platform (embedded Python is win_amd64, scripts are PowerShell) |
 | [Node.js](https://nodejs.org/) 18+ (20 LTS recommended) + [pnpm](https://pnpm.io/) | Frontend build |
 | Rust stable (MSVC toolchain) | Desktop build; see [Tauri prerequisites](https://tauri.app/start/prerequisites/) |
-| FFmpeg + ffprobe | **Bundled** (LGPL shared build, shipped in the installer — see [THIRD_PARTY.md](THIRD_PARTY.md)); run `scripts/fetch_ffmpeg.ps1` in a source checkout; falls back to `PATH` when absent |
+| FFmpeg + ffprobe | **Bundled** (LGPL shared build, shipped in the installer — see [THIRD_PARTY.md](THIRD_PARTY.md)); `src-tauri/resources/ffmpeg/` is not tracked, so a source checkout **must** run `scripts/fetch_ffmpeg.ps1` first — otherwise `cargo build` / `cargo test` fails in the build script; only the running app falls back to `PATH` |
 | NVIDIA GPU (optional) | MOSS supports cpu / cuda / vulkan (the first-launch self-check picks the best one); without a GPU it falls back to cpu (transcription time increases severalfold) |
 
 The AI modules together occupy about 13.9 GB of disk (models + Python dependencies); the E5-small qint8 model used by vector fusion adds about 113 MB.
@@ -142,7 +142,7 @@ pnpm tauri build   # produce NSIS / MSI installers under src-tauri/target/releas
 
 - Windows only; macOS / Linux would require porting the bootstrap scripts and runtime.
 - The installer ships the bootstrap script and runtime manifest; **the AI runtime (Python + models + CUDA libs) is downloaded on first launch** (~4 GB download / ~5 GB on disk). Offline machines need a prepared `runtime/` directory; the settings panel can move it to another drive.
-- FFmpeg/ffprobe are bundled (LGPL shared build, shipped in the installer); a source checkout that skipped `scripts/fetch_ffmpeg.ps1` falls back to an `ffmpeg` on `PATH`.
+- FFmpeg/ffprobe are bundled (LGPL shared build, shipped in the installer); `src-tauri/resources/ffmpeg/` is not tracked, so a source checkout **must** run `scripts/fetch_ffmpeg.ps1` first — without it `cargo build` / `cargo test` fails outright in the build script (only the running app falls back to `PATH`).
 - Fusion output still needs per-event manual proofreading: at any threshold the precision of `score` stays close to the error base rate (4.2%), so it is **not a correctness signal** and the audit table only provides structural hints (see [benchmark/FUSE_THRESHOLD_CALIBRATION.md](benchmark/FUSE_THRESHOLD_CALIBRATION.md) §7.9⑥). In the "same line, different speakers" case ([F14](benchmark/FUSE_PIPELINE_DEFECTS.md)) the mis-bound row's text is verbatim identical — subtitle content is unaffected — but the audit table's speaker attribution may be wrong; experiments ruled out an algorithm-side fix, so it is left to human judgement.
 - The local LLM (llama.cpp + Qwen2.5-3B-Instruct) is **retired and not distributed**: the historical implementation remains only as the fusion-capability test bench, and Qwen uses the **Qwen Research license** (commercial use requires separate permission) — see [THIRD_PARTY.md](THIRD_PARTY.md).
 

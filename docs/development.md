@@ -308,7 +308,7 @@ T4 落地后仍作为融合阈值 / 判据的**标定与回归来源**：LLM 判
 ## 打包与分发现状
 
 - `tauri.conf.json` 的 `bundle.resources` 现在带两样：安装清单 `resources/runtime/manifest.json` 与内嵌 ffmpeg `resources/ffmpeg/*`。AI 运行时本体（python / deps / 模型，十几 GB）仍不进安装包，由 `scripts/bootstrap_runtime.ps1` 在用户机器上按清单现装（欢迎页 MOSS 卡提供一键安装/更新入口，先做磁盘预检）。
-- FFmpeg 已随包分发（LGPL 共享构建，理由见 `THIRD_PARTY.md`）：`src-tauri/src/video/ffmpeg_locator.rs` 先找内嵌目录 `resources/ffmpeg/`，再回退系统 PATH；源码检出需先跑一次 `scripts/fetch_ffmpeg.ps1`（161 MB，二进制不入库）。
+- FFmpeg 已随包分发（LGPL 共享构建，理由见 `THIRD_PARTY.md`）：`src-tauri/src/video/ffmpeg_locator.rs` 先找内嵌目录 `resources/ffmpeg/`，再回退系统 PATH。该目录不入库，**源码检出必须先跑一次** `scripts/fetch_ffmpeg.ps1`（161 MB）——`tauri-build` 每次 cargo 构建都会展开 `bundle.resources` 的 glob（`tauri-build-2.6.3/src/lib.rs:570`，无 dev/prod 之分），目录为空会让 `cargo build` / `cargo test` / `cargo clippy` 全部在构建脚本阶段失败，报 `glob pattern resources/ffmpeg/* path not found or didn't match any files.`。CI 用一个占位文件满足该 glob（见 `.github/workflows/ci.yml`），单测不需要真的 ffmpeg.exe。
 - 模型下载只存在于 bootstrap 脚本；应用侧只有就绪检查（`check_*` 命令）。
 
 ## 协作约定
