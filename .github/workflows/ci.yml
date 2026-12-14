@@ -75,9 +75,30 @@ jobs:
           # PR 只读缓存，只有主干推上去才写，避免几十条分支互相挤掉
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
+      # ── 先补齐 bundle.resources 指向的目录 ────────────────────────────
+      # tauri-build 的 try_build() 里 copy_resources() 是**无条件**执行的
+      # （tauri-build-2.6.3/src/lib.rs:570，不看 dev/prod、也没有开关），
+      # 而 tauri.conf.json 的 bundle.resources 里有 `resources/ffmpeg/*`。
+      # 该目录 .gitignore 掉了 ⇒ 干净检出时 glob 匹配不到任何文件，构建脚本直接失败：
+      #   glob pattern resources/ffmpeg/* path not found or didn't match any files.
+      # 也就是说 **`cargo test` 也必须先有内嵌 ffmpeg**，不只是打包时。
+      # `resources/scripts/*` 靠入库的 README.md 兜底（见 .gitignore:32-36 的注释），不在此列。
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ffmpeg
+          # 钉子写在 fetch_ffmpeg.ps1 里（tag+asset+SHA256），改脚本即换 key
+          key: ffmpeg-${{ hashFiles('scripts/fetch_ffmpeg.ps1') }}
+
+      - name: 取内嵌 FFmpeg（161 MB，命中缓存则秒过）
+        working-directory: ${{ github.workspace }}
+        shell: powershell
+        # 显式 Bypass：不依赖 runner 的默认执行策略；脚本自带幂等，
+        # SOURCE.txt 里的哈希与钉子一致就直接 exit 0，所以缓存命中时这一步约 1 秒。
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch_ffmpeg.ps1 -Mirror ""
+
       # 约 380 个单测，全部不依赖 runtime；tests/ 下八个 e2e 都是 #[ignore]，
-      # common/mod.rs 的两个时基守卫在素材缺失时自跳过 ⇒ 裸 runner 上是绿的。
-      # 也不需要先 build 前端：不带 custom-protocol feature 时
+      # common/mod.rs 的两个时基守卫在素材缺失时自跳过。
+      # 不需要先 build 前端：不带 custom-protocol feature 时
       # generate_context!() 不要求 frontendDist 存在（只有 tauri build 需要 dist/）。
       - run: cargo test --locked
 
