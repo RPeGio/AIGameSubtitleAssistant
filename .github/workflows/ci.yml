@@ -75,7 +75,7 @@ jobs:
           # PR 只读缓存，只有主干推上去才写，避免几十条分支互相挤掉
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
-      # ── 先补齐 bundle.resources 指向的目录 ────────────────────────────
+      # ── 先让 bundle.resources 的 glob 至少匹配到一个文件 ────────────────
       # tauri-build 的 try_build() 里 copy_resources() 是**无条件**执行的
       # （tauri-build-2.6.3/src/lib.rs:570，不看 dev/prod、也没有开关），
       # 而 tauri.conf.json 的 bundle.resources 里有 `resources/ffmpeg/*`。
@@ -83,18 +83,20 @@ jobs:
       #   glob pattern resources/ffmpeg/* path not found or didn't match any files.
       # 也就是说 **`cargo test` 也必须先有内嵌 ffmpeg**，不只是打包时。
       # `resources/scripts/*` 靠入库的 README.md 兜底（见 .gitignore:32-36 的注释），不在此列。
-      - uses: actions/cache@v4
-        with:
-          path: src-tauri/resources/ffmpeg
-          # 钉子写在 fetch_ffmpeg.ps1 里（tag+asset+SHA256），改脚本即换 key
-          key: ffmpeg-${{ hashFiles('scripts/fetch_ffmpeg.ps1') }}
-
-      - name: 取内嵌 FFmpeg（161 MB，命中缓存则秒过）
+      #
+      # 这里**不跑 fetch_ffmpeg.ps1**：它 pin 的 autobuild-2026-10-28-19-47 已被上游
+      # 清掉（GitHub API 查该 tag 返回 404，BtbN 只保留最近几天的 autobuild），
+      # 干净机器上必然下不到。单测不需要真的 ffmpeg.exe（缺了 ffmpeg_locator 回退 PATH），
+      # 所以放一个占位文件满足 glob 即可；**发版前必须先把钉子换到还存在的 tag**。
+      - name: 占位满足 bundle.resources 的 glob
         working-directory: ${{ github.workspace }}
-        shell: powershell
-        # 显式 Bypass：不依赖 runner 的默认执行策略；脚本自带幂等，
-        # SOURCE.txt 里的哈希与钉子一致就直接 exit 0，所以缓存命中时这一步约 1 秒。
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch_ffmpeg.ps1 -Mirror ""
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/resources/ffmpeg | Out-Null
+          @'
+          build.rs 要求 bundle.resources 的 resources/ffmpeg/* 至少匹配到一个文件；
+          真正的 ffmpeg 由 scripts/fetch_ffmpeg.ps1 在发版时提供，单测用不到它。
+          '@ | Set-Content -Encoding utf8 src-tauri/resources/ffmpeg/CI_PLACEHOLDER.txt
 
       # 约 380 个单测，全部不依赖 runtime；tests/ 下八个 e2e 都是 #[ignore]，
       # common/mod.rs 的两个时基守卫在素材缺失时自跳过。
